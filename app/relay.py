@@ -3,8 +3,9 @@
 利用者は、中継先の API の秘密値を登録して、中継用の API キーを受け取る。中継のとき、サービスは保存した秘密値を復号して使う。
 外部への通信はしない。中継先へ渡すはずの値の指紋（SHA-256 の先頭16桁）を返すだけの模擬。
 
-この main ブランチには、教材用に次の欠陥を意図的に残している（層1・2・4は identity.py）。
+この main ブランチには、教材用に次の欠陥を意図的に残している（層1・2と、層4の役割は identity.py）。
   層3：キーの発行・一覧・詳細の応答に、保存用の暗号文をそのまま入れている。
+  層4：中継のとき、キーを登録した利用者が停止されていないかを確かめていない。
 """
 import hashlib
 import hmac
@@ -130,6 +131,7 @@ def read_key(key_id: int, user: Principal = Depends(current_user), conn=Depends(
 def relay(api_key: str = Depends(bearer), conn=Depends(db)):
     """模擬の中継。中継用の API キーで呼ぶ。"""
     digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    # 欠陥（層4）：キーを登録した利用者が停止されていないか（users.active）を見ていない
     row = conn.execute("SELECT * FROM relay_keys WHERE key_hash = %s", (digest,)).fetchone()
     if row is None:
         raise HTTPException(401, "authentication_required")

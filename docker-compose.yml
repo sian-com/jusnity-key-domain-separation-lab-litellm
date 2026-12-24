@@ -1,4 +1,4 @@
-name: jusnity-key-domain-separation-lab
+name: jusnity-key-domain-separation-lab-main
 
 services:
   db:

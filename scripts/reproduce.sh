@@ -48,6 +48,14 @@ def call(method, path, token=None, payload=None):
         return st, raw
 
 
+def probe(method, path, token=None, payload=None):
+    """防がれたかどうかを見る要求。通信の失敗と 5xx は「防がれた」に数えず、調べられなかったとして止まる。"""
+    st, b = call(method, path, token, payload)
+    if st is None or st >= 500:
+        stop(f"{method} {path} could not be checked (HTTP {st}): {str(b)[:200]}")
+    return st, b
+
+
 def psql(sql):
     p = subprocess.run(
         ["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "lab_relay", "-v", "ON_ERROR_STOP=1", "-qtA", "-c", sql],
@@ -100,15 +108,15 @@ if not sealed:
     stop("the stored value was not found")
 
 print("=== [1] Layer 1: a value encrypted for storage is presented as a login token ===", flush=True)
-st, b = call("GET", "/api/me", sealed)
-st2, _b = call("GET", "/api/admin/settings", sealed)
+st, b = probe("GET", "/api/me", sealed)
+st2, _b = probe("GET", "/api/admin/settings", sealed)
 print(f"  GET /api/me -> HTTP {st} {b if st == 200 else ''}")
 print(f"  GET /api/admin/settings -> HTTP {st2}")
 result(1, st == 200, f"the stored ciphertext was accepted as a login token (dummy admin settings: HTTP {st2})",
        "the stored ciphertext was not accepted as a login token")
 
 print("=== [2] Layer 2: the same value is presented as a link code ===", flush=True)
-st, b = call("POST", "/api/link-codes/redeem", payload={"code": "lnk_" + sealed})
+st, b = probe("POST", "/api/link-codes/redeem", payload={"code": "lnk_" + sealed})
 print(f"  POST /api/link-codes/redeem -> HTTP {st}")
 result(2, st == 200 and isinstance(b, dict) and bool(b.get("token")), "only the leading text (lnk_) was checked, and a login token was issued",
        "the stored ciphertext was not accepted as a link code")
@@ -129,7 +137,7 @@ if st != 200:
     stop(f"admin-c could not read the admin settings normally (HTTP {st})")
 try:
     psql("UPDATE users SET role = 'member' WHERE login = 'admin-c'")
-    st, _b = call("GET", "/api/admin/settings", admin)
+    st, _b = probe("GET", "/api/admin/settings", admin)
 finally:
     psql("UPDATE users SET role = 'admin' WHERE login = 'admin-c'")
 print(f"  after the role in the database became 'member': GET /api/admin/settings -> HTTP {st}")
