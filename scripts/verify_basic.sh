@@ -25,7 +25,19 @@ API = os.environ["API_URL"]
 problems, errors = [], []
 
 
-def call(method, path, token=None, payload=None):
+def open_url(req, wait=True):
+    """接続を断られたときだけ、待って送り直す（要求は届いていないので、送り直しても結果は変わらない）。
+    Docker Desktop では、同じポートで作り直した後に、公開したポートが十数秒ほど途切れることがある。"""
+    for left in range(30 if wait else 0, -1, -1):
+        try:
+            return urllib.request.urlopen(req, timeout=10)
+        except urllib.error.URLError as e:
+            if left == 0 or not isinstance(e.reason, ConnectionRefusedError):
+                raise
+            time.sleep(1)
+
+
+def call(method, path, token=None, payload=None, wait=True):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(API + path, data=data, method=method)
     if token:
@@ -33,7 +45,7 @@ def call(method, path, token=None, payload=None):
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with open_url(req, wait) as r:
             raw, st = r.read().decode("utf-8", "replace"), r.status
     except urllib.error.HTTPError as e:
         raw, st = e.read().decode("utf-8", "replace"), e.code
@@ -79,7 +91,7 @@ def relabelled(sealed):
 
 print(f"=== [0] Waiting for the lab service ({API}) ===", flush=True)
 for _ in range(60):
-    st, b = call("GET", "/ready")
+    st, b = call("GET", "/ready", wait=False)
     if st == 200 and b.get("service") == "jusnity-key-domain-separation-lab":
         break
     time.sleep(1)
